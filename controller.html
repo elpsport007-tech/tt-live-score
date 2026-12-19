@@ -1,0 +1,193 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TT Live Score Controller</title>
+<style>
+body{font-family:Arial;background:#101827;color:white;text-align:center;margin:0;padding:20px}
+.box{max-width:500px;margin:auto}
+.card{background:#243247;padding:18px;border-radius:14px;margin:14px 0}
+input{padding:12px;width:85%;margin:6px;border-radius:7px;border:0;font-size:16px}
+button{padding:13px 18px;margin:5px;border:0;border-radius:8px;font-size:17px;font-weight:bold;background:#1685ed;color:white}
+.score{font-size:65px;font-weight:bold}
+.name{font-size:23px}
+.small{font-size:14px;color:#b9c8d8}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>🏓 TT LIVE SCORE</h1>
+<p id="status">Menghubungkan...</p>
+
+<div id="login">
+<h3>Login Firebase</h3>
+<input id="email" type="email" placeholder="Email">
+<input id="password" type="password" placeholder="Password">
+<br>
+<button id="loginBtn">LOGIN</button>
+<p id="error"></p>
+</div>
+
+<div id="panel" hidden>
+<div class="card">
+<div class="name" id="nameA">Pemain A</div>
+<div class="score" id="scoreA">0</div>
+<div class="small">SET: <span id="setA">0</span></div>
+<button id="plusA">+ POIN A</button>
+<button id="minusA">− POIN A</button>
+</div>
+
+<div class="card">
+<div class="name" id="nameB">Pemain B</div>
+<div class="score" id="scoreB">0</div>
+<div class="small">SET: <span id="setB">0</span></div>
+<button id="plusB">+ POIN B</button>
+<button id="minusB">− POIN B</button>
+</div>
+
+<div class="card">
+<h3>Nama Pemain</h3>
+<input id="inputA" placeholder="Nama pemain A">
+<input id="inputB" placeholder="Nama pemain B">
+<button id="saveNames">SIMPAN NAMA</button>
+</div>
+
+<button id="reset">RESET PERTANDINGAN</button>
+<button id="logout">KELUAR</button>
+</div>
+</div>
+
+<script type="module">
+import { initializeApp }
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+
+import { getAuth, signInWithEmailAndPassword,
+onAuthStateChanged, signOut }
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+import { getDatabase, ref, onValue, set,
+update, runTransaction }
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+apiKey: "AIzaSyAeHavs3FPRF82Vtopa4fs5nQnAVUd7KdU",
+authDomain: "tt-live-score-fc741.firebaseapp.com",
+databaseURL: "https://tt-live-score-fc741-default-rtdb.asia-southeast1.firebasedatabase.app",
+projectId: "tt-live-score-fc741",
+storageBucket: "tt-live-score-fc741.firebasestorage.app",
+messagingSenderId: "650683389522",
+appId: "1:650683389522:web:49bf44d3804407dafab18b",
+measurementId: "G-6NS9P2X75L"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+const matchRef = ref(db,"match");
+
+const initial = {
+nameA:"PEMAIN A", nameB:"PEMAIN B",
+scoreA:0, scoreB:0, setA:0, setB:0
+};
+
+let current = {...initial};
+
+const $ = id => document.getElementById(id);
+
+function render(){
+$("nameA").textContent=current.nameA;
+$("nameB").textContent=current.nameB;
+$("scoreA").textContent=current.scoreA;
+$("scoreB").textContent=current.scoreB;
+$("setA").textContent=current.setA;
+$("setB").textContent=current.setB;
+$("inputA").value=current.nameA;
+$("inputB").value=current.nameB;
+}
+
+$("loginBtn").onclick=async()=>{
+try{
+$("error").textContent="Sedang login...";
+await signInWithEmailAndPassword(
+auth,$("email").value.trim(),$("password").value
+);
+$("password").value="";
+}catch(e){
+$("error").textContent="Login gagal: "+e.message;
+}
+};
+
+onAuthStateChanged(auth,async user=>{
+if(user){
+$("login").hidden=true;
+$("panel").hidden=false;
+$("status").textContent="Terhubung ke Firebase ✓";
+
+onValue(matchRef,snap=>{
+if(snap.exists()){
+current={...initial,...snap.val()};
+render();
+}else{
+set(matchRef,initial);
+}
+});
+}else{
+$("login").hidden=false;
+$("panel").hidden=true;
+$("status").textContent="Belum login";
+}
+});
+
+async function changePoint(player,amount){
+await runTransaction(matchRef,s=>{
+if(!s)return s;
+s={...initial,...s};
+
+const key="score"+player;
+s[key]=Math.max(0,(s[key]||0)+amount);
+
+const a=s.scoreA;
+const b=s.scoreB;
+
+if(a>=11 && a-b>=2){
+s.setA++;
+s.scoreA=0;
+s.scoreB=0;
+}
+else if(b>=11 && b-a>=2){
+s.setB++;
+s.scoreA=0;
+s.scoreB=0;
+}
+return s;
+});
+}
+
+$("plusA").onclick=()=>changePoint("A",1);
+$("minusA").onclick=()=>changePoint("A",-1);
+$("plusB").onclick=()=>changePoint("B",1);
+$("minusB").onclick=()=>changePoint("B",-1);
+
+$("saveNames").onclick=async()=>{
+await update(matchRef,{
+nameA:$("inputA").value.trim()||"PEMAIN A",
+nameB:$("inputB").value.trim()||"PEMAIN B"
+});
+};
+
+$("reset").onclick=async()=>{
+if(confirm("Reset seluruh skor dan set?")){
+await set(matchRef,{
+...initial,
+nameA:current.nameA,
+nameB:current.nameB
+});
+}
+};
+
+$("logout").onclick=()=>signOut(auth);
+</script>
+</body>
+</html>
